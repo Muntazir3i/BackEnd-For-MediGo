@@ -36,6 +36,7 @@ await import('../src/setup/createSupplierTable.js');
 await import('../src/setup/createBillsPaymnetTable.js');
 await import('../src/setup/createExpirySchema.js');
 await import('../src/setup/createCreditNoteSchema.js');
+await import('../src/setup/createSalesReturnSchema.js');
 await import('../src/setup/createLedgerSchema.js');
 await import('../src/setup/createSettingsSchema.js');
 

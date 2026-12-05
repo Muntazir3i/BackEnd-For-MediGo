@@ -8,6 +8,7 @@ import './setup/createSupplierTable.js'
 import './setup/createBillsPaymnetTable.js'
 import './setup/createExpirySchema.js'
 import './setup/createCreditNoteSchema.js'
+import './setup/createSalesReturnSchema.js'
 import './setup/createLedgerSchema.js'
 import './setup/createSettingsSchema.js'
 

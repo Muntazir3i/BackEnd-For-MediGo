@@ -40,6 +40,7 @@ beforeAll(async () => {
   db = (await import('../src/db/billPayment.js')).default;
   await import('../src/setup/createInventorySchema.js');
   await import('../src/setup/createSettingsSchema.js');
+  await import('../src/setup/createSalesReturnSchema.js');
 
   firstItemId = insertProductWithBatch('Paracetamol 500mg', 'BATCH-A');
   secondItemId = insertProductWithBatch('Cetirizine 10mg', 'BATCH-B');

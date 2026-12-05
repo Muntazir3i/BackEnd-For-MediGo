@@ -12,6 +12,7 @@ The backend is designed around **SQLite**, transactional stock movements, and im
 - Batch-level inventory with an auditable stock-movement ledger
 - Purchase bills with free quantity, editing, and safe voiding
 - Sales invoices with exact stock restoration on deletion
+- Partial sales returns with restock/damaged handling and credit-note records
 - Supplier directory, payments, and statement-ready ledger data
 - Expiry register and expiry ledger
 - Credit notes with header and line-item support
@@ -224,6 +225,11 @@ Requests are logged as structured JSON. Slow requests (`SLOW_REQUEST_MS`, defaul
 | `GET` | `/api/sales/invoices/:id` | Fetch an invoice with line snapshots |
 | `DELETE` | `/api/sales/invoices/:id` | Delete an invoice and restore stock |
 | `POST` | `/api/sales/invoices/:id/void` | Void an invoice |
+| `GET` | `/api/sales/invoices/:id/return-context` | Invoice lines with returnable quantities |
+| `POST` | `/api/sales/returns` | Create a partial/full sales return |
+| `GET` | `/api/sales/returns` | Search/list sales returns |
+| `GET` | `/api/sales/returns/:id` | Fetch a return with line snapshots |
+| `DELETE` | `/api/sales/returns/:id` | Void a return and reverse restocked quantity |
 
 Compatibility invoice routes are also available under `/api/invoice`.
 

@@ -21,6 +21,7 @@ const round4 = (value) => Math.round((Number(value) + Number.EPSILON) * 10000) /
 const statements = {
   invoiceById: db.prepare('SELECT * FROM invoices WHERE id = ?'),  invoiceByNumber: db.prepare('SELECT * FROM invoices WHERE invoiceNumber = ?'),
   invoiceByIdempotency: db.prepare('SELECT * FROM invoices WHERE idempotencyKey = ?'),
+  returnCount: db.prepare('SELECT COUNT(*) AS count FROM sales_returns WHERE invoiceId = ?'),
   itemsByInvoice: db.prepare(`
     SELECT ii.*, inv.quantity AS liveStock, p.drugSchedule AS liveDrugSchedule
     FROM invoice_items ii
@@ -177,6 +178,7 @@ function mapInvoice(header, itemRows) {
     date: header.createdAt,
     createdAt: header.createdAt,
     voidedAt: header.voidedAt,
+    returnCount: Number(header.returnCount) || 0,
     prescription: parsePrescription(header.prescriptionJson),
     prescriberName: header.prescriberName || '',
     prescriptionReference: header.prescriptionReference || '',
@@ -189,7 +191,10 @@ function mapInvoice(header, itemRows) {
 function loadInvoiceById(id) {
   const header = statements.invoiceById.get(Number(id));
   if (!header) return null;
-  return mapInvoice(header, statements.itemsByInvoice.all(header.id));
+  return mapInvoice(
+    { ...header, returnCount: statements.returnCount.get(header.id).count },
+    statements.itemsByInvoice.all(header.id)
+  );
 }
 
 function normalizeInvoiceItems(payload) {
@@ -409,6 +414,29 @@ function insertInvoiceLines({
 function invalidateInvoiceViews() {
   invalidateCache('invoices');
   invalidateCache('insights');
+}
+
+let salesReturnLookup = null;
+
+/**
+ * A returned invoice is locked against edits/voids until the return is
+ * reversed. The table may not exist in an isolated unit test, so treat that as
+ * "no returns".
+ */
+function invoiceHasReturns(invoiceId) {
+  if (!salesReturnLookup) {
+    try {
+      salesReturnLookup = db.prepare('SELECT 1 AS found FROM sales_returns WHERE invoiceId = ? LIMIT 1');
+    } catch {
+      return false;
+    }
+  }
+
+  try {
+    return Boolean(salesReturnLookup.get(invoiceId));
+  } catch {
+    return false;
+  }
 }
 
 export function createSaleInvoice(payload = {}) {
@@ -666,7 +694,11 @@ export function searchInvoicePage({
       (
         SELECT COUNT(*) FROM invoice_items ii
         WHERE ii.invoiceId = invoices.id
-      ) AS itemCount
+      ) AS itemCount,
+      (
+        SELECT COUNT(*) FROM sales_returns sr
+        WHERE sr.invoiceId = invoices.id
+      ) AS returnCount
     FROM invoices
     WHERE ${INVOICE_FILTER_SQL}
     ORDER BY createdAt DESC, id DESC
@@ -679,6 +711,7 @@ export function searchInvoicePage({
     invoices: rows.map((row) => ({
       ...mapInvoice(row, []),
       itemCount: Number(row.itemCount) || 0,
+      returnCount: Number(row.returnCount) || 0,
     })),
     total: Number(total) || 0,
     summary: {
@@ -724,6 +757,9 @@ export function updateSaleInvoice(id, payload = {}) {
     }
     if (invoice.stockDeducted !== 1 || invoice.legacyRecord === 1) {
       throw conflictError('This legacy invoice cannot be edited because it never deducted stock.');
+    }
+    if (invoiceHasReturns(invoiceId)) {
+      throw conflictError('This invoice has a sales return and cannot be edited.');
     }
 
     const existingItems = statements.itemsByInvoice.all(invoiceId);
@@ -872,6 +908,9 @@ export function voidSaleInvoice(id) {
     if (invoice.stockDeducted !== 1 || invoice.legacyRecord === 1) {
       throw conflictError('This legacy invoice cannot be voided because it never deducted stock.');
     }
+    if (invoiceHasReturns(invoiceId)) {
+      throw conflictError('This invoice has a sales return and cannot be voided.');
+    }
 
     const items = statements.itemsByInvoice.all(invoiceId);
 
@@ -918,6 +957,9 @@ export function deleteSaleInvoice(id) {
     if (!invoice) return { deleted: false, invoice: null };
     if (invoice.status === 'voided') {
       throw conflictError('This invoice has already been deleted.');
+    }
+    if (invoiceHasReturns(invoiceId)) {
+      throw conflictError('This invoice has a sales return and cannot be deleted.');
     }
 
     if (invoice.stockDeducted === 1) {
