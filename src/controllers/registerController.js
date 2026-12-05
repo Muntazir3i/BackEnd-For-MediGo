@@ -40,8 +40,8 @@ const statements = {
         (@allSchedules = 1 AND ii.drugScheduleSnapshot IN ('H', 'H1', 'X'))
         OR (@allSchedules = 0 AND ii.drugScheduleSnapshot = @schedule)
       )
-      AND (@from IS NULL OR substr(i.createdAt, 1, 10) >= @from)
-      AND (@to IS NULL OR substr(i.createdAt, 1, 10) <= @to)
+      AND (@from IS NULL OR i.createdAt >= @from)
+      AND (@to IS NULL OR i.createdAt < date(@to, '+1 day'))
     ORDER BY i.createdAt ASC, i.id ASC, ii.id ASC
     LIMIT 5000
   `)

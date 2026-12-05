@@ -76,7 +76,7 @@ const statements = {
     WHERE status <> 'void'
       AND (@supplier IS NULL OR supplierName = @supplier)
       AND (@supplierSearch IS NULL OR supplierName LIKE @supplierSearch)
-      AND (@date IS NULL OR date LIKE @date)
+      AND (@date IS NULL OR date = @date)
       AND (@invoice IS NULL OR invoice LIKE @invoice)
       AND (
         @batch IS NULL
@@ -93,7 +93,7 @@ const statements = {
     WHERE status <> 'void'
       AND (@supplier IS NULL OR supplierName = @supplier)
       AND (@supplierSearch IS NULL OR supplierName LIKE @supplierSearch)
-      AND (@date IS NULL OR date LIKE @date)
+      AND (@date IS NULL OR date = @date)
       AND (@invoice IS NULL OR invoice LIKE @invoice)
       AND (
         @batch IS NULL
@@ -116,7 +116,7 @@ const statements = {
     WHERE status <> 'void'
       AND supplierName IS NOT NULL
       AND (@search IS NULL OR supplierName LIKE @search)
-      AND (@date IS NULL OR date LIKE @date)
+      AND (@date IS NULL OR date = @date)
       AND (@invoice IS NULL OR invoice LIKE @invoice)
       AND (
         @batch IS NULL
@@ -510,7 +510,7 @@ export function fetchBillsWithProducts({
     ? `%${supplierSearch.trim()}%`
     : null;
   const dateFilter = date && date.trim() !== ''
-    ? `${date.trim()}%`
+    ? date.trim()
     : null;
   const invoiceFilter = invoice && invoice.trim() !== ''
     ? `%${invoice.trim()}%`
@@ -555,7 +555,7 @@ export function fetchSupplierSummaries(filters = {}) {
     ? `%${options.search.trim()}%`
     : null;
   const date = options.date && options.date.trim() !== ''
-    ? `${options.date.trim()}%`
+    ? options.date.trim()
     : null;
   const invoice = options.invoice && options.invoice.trim() !== ''
     ? `%${options.invoice.trim()}%`

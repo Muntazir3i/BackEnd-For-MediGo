@@ -520,9 +520,9 @@ export function listInvoices({
   const headers = db.prepare(`
     SELECT *
     FROM invoices
-    WHERE (@date IS NULL OR substr(createdAt, 1, 10) = @date)
-      AND (@from IS NULL OR substr(createdAt, 1, 10) >= @from)
-      AND (@to IS NULL OR substr(createdAt, 1, 10) <= @to)
+    WHERE (@date IS NULL OR (createdAt >= @date AND createdAt < date(@date, '+1 day')))
+      AND (@from IS NULL OR createdAt >= @from)
+      AND (@to IS NULL OR createdAt < date(@to, '+1 day'))
       AND (@customer IS NULL OR customerName LIKE @customer)
       AND (@invoice IS NULL OR invoiceNumber LIKE @invoice)
       AND (

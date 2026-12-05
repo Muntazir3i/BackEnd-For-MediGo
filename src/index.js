@@ -16,6 +16,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import https from 'https'
+import db from './db/billPayment.js'
 import supplierRoutes from './routes/supplierRouter.js'
 import billRouterSql from './routes/billRouter.js'
 import paymentRouterSql from './routes/paymentRouter.js'
@@ -32,11 +33,17 @@ import registerRoutes from './routes/registerRouter.js'
 import backupRoutes from './routes/backupRouter.js'
 import { startBackupScheduler } from './services/backupService.js'
 import cors from 'cors'
+import compression from 'compression'
 import billScanRouter from './routes/billScan.js'
 
 const app = express();
 const PORT = 8008;
 
+// Schemas and indexes above are now in place, so refresh the query planner
+// statistics after an upgrade.
+db.pragma('optimize');
+
+app.use(compression());
 app.use(cors());
 
 // middleware to parse JSON request body
@@ -66,9 +73,27 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendDist = path.resolve(__dirname, '../../MediGo/dist');
 
 if (fs.existsSync(frontendDist)) {
-    app.use(express.static(frontendDist));
+    app.use(express.static(frontendDist, {
+        etag: true,
+        lastModified: true,
+        setHeaders(res, filePath) {
+            if (filePath.endsWith('index.html')) {
+                res.setHeader('Cache-Control', 'no-cache');
+                return;
+            }
+
+            // Vite writes content-hashed files under /assets, so they can be
+            // cached indefinitely. Other files are safe to cache briefly.
+            if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else {
+                res.setHeader('Cache-Control', 'public, max-age=3600');
+            }
+        }
+    }));
     app.use((req, res, next) => {
         if (req.method !== 'GET' || req.path.startsWith('/api')) return next();
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(path.join(frontendDist, 'index.html'));
     });
     console.log(`Serving frontend from ${frontendDist}`);
