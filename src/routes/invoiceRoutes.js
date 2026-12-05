@@ -7,6 +7,7 @@ import {
     updateInvoice,
     voidInvoice
 } from "../controllers/invoiceController.js";
+import { cacheJson } from "../utils/responseCache.js";
 
 const router = express.Router();
 
@@ -14,7 +15,7 @@ const router = express.Router();
 router.post("/save", saveInvoice);
 
 // Search invoices by date and customer name
-router.get("/search", getInvoicesByDateAndCustomer);
+router.get("/search", cacheJson('invoices', 30_000), getInvoicesByDateAndCustomer);
 
 // Fetch one invoice with its immutable line snapshots
 router.get("/:id", getInvoice);

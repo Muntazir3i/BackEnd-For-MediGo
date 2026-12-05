@@ -31,18 +31,22 @@ import insightsRoutes from './routes/insightsRouter.js'
 import settingsRoutes from './routes/settingsRouter.js'
 import registerRoutes from './routes/registerRouter.js'
 import backupRoutes from './routes/backupRouter.js'
+import healthRouter from './routes/healthRouter.js'
 import { startBackupScheduler } from './services/backupService.js'
+import { requestLogger } from './middleware/requestLogger.js'
+import { logger } from './utils/logger.js'
 import cors from 'cors'
 import compression from 'compression'
 import billScanRouter from './routes/billScan.js'
 
 const app = express();
-const PORT = 8008;
+const PORT = Number(process.env.PORT) || 8008;
 
 // Schemas and indexes above are now in place, so refresh the query planner
 // statistics after an upgrade.
 db.pragma('optimize');
 
+app.use(requestLogger);
 app.use(compression());
 app.use(cors());
 
@@ -66,11 +70,24 @@ app.use("/api/insights", insightsRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/registers", registerRoutes);
 app.use("/api/backups", backupRoutes);
+app.use("/api/health", healthRouter);
+
+// Unknown API routes should return JSON rather than falling through to the
+// single-page app shell.
+app.use('/api', (req, res) => {
+    res.status(404).json({
+        success: false,
+        message: 'API route not found',
+        requestId: req.id || null
+    });
+});
 
 // Serve the built frontend when it exists, so the laptop can act as the single
 // server for phones and other devices on the same network.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const frontendDist = path.resolve(__dirname, '../../MediGo/dist');
+const frontendDist = process.env.FRONTEND_DIST
+    ? path.resolve(process.env.FRONTEND_DIST)
+    : path.resolve(__dirname, '../../MediGo/dist');
 
 if (fs.existsSync(frontendDist)) {
     app.use(express.static(frontendDist, {
@@ -99,10 +116,38 @@ if (fs.existsSync(frontendDist)) {
     console.log(`Serving frontend from ${frontendDist}`);
 }
 
+// Global error handler. Controllers still send their own friendly errors;
+// this catches anything that reaches Express without being handled.
+app.use((err, req, res, next) => {
+    logger.error('unhandled request error', {
+        requestId: req.id || null,
+        method: req.method,
+        path: req.originalUrl,
+        error: err?.stack || err?.message || String(err)
+    });
+
+    if (res.headersSent) return next(err);
+
+    const status = Number(err?.statusCode) || 500;
+    const message = status >= 500 ? 'Internal server error' : (err?.message || 'Request failed');
+
+    if (req.path.startsWith('/api')) {
+        return res.status(status).json({
+            success: false,
+            message,
+            requestId: req.id || null
+        });
+    }
+
+    return res.status(status).send(message);
+});
+
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server is running on http://localhost:${PORT}`);
     console.log(`Phone/LAN access: http://<laptop-ip>:${PORT}`);
-    startBackupScheduler();
+    if (process.env.DISABLE_BACKUP_SCHEDULER !== '1') {
+        startBackupScheduler();
+    }
 });
 
 // Optional HTTPS listener for phone camera access. Browsers only allow camera
@@ -112,7 +157,7 @@ const httpsKeyPath = path.join(certDir, 'local.key');
 const httpsCertPath = path.join(certDir, 'local.crt');
 const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 8443;
 
-if (fs.existsSync(httpsKeyPath) && fs.existsSync(httpsCertPath)) {
+if (process.env.DISABLE_HTTPS !== '1' && fs.existsSync(httpsKeyPath) && fs.existsSync(httpsCertPath)) {
     https
         .createServer(
             {

@@ -1,9 +1,10 @@
 import express from 'express';
 import { getInsights, getMedicinePurchaseStats, getMedicinePriceHistory, getMarginDashboard } from '../controllers/insightsController.js';
+import { cacheJson } from '../utils/responseCache.js';
 
 const router = express.Router();
 
-router.get('/medicines', (req, res) => {
+router.get('/medicines', cacheJson('insights', 60_000), (req, res) => {
   try {
     getMedicinePurchaseStats(req, res);
   } catch (error) {
@@ -12,7 +13,7 @@ router.get('/medicines', (req, res) => {
   }
 });
 
-router.get('/price-history', (req, res) => {
+router.get('/price-history', cacheJson('insights', 60_000), (req, res) => {
   try {
     getMedicinePriceHistory(req, res);
   } catch (error) {
@@ -21,7 +22,7 @@ router.get('/price-history', (req, res) => {
   }
 });
 
-router.get('/margins', (req, res) => {
+router.get('/margins', cacheJson('insights', 60_000), (req, res) => {
   try {
     getMarginDashboard(req, res);
   } catch (error) {
@@ -30,7 +31,7 @@ router.get('/margins', (req, res) => {
   }
 });
 
-router.get('/', (req, res) => {
+router.get('/', cacheJson('insights', 60_000), (req, res) => {
   try {
     getInsights(req, res);
   } catch (error) {

@@ -129,6 +129,10 @@ The port is configured in `src/index.js`.
 | Variable | Default | Required | Purpose |
 | --- | --- | --- | --- |
 | `DB_PATH` | `billsNpayment.db` | No | Main SQLite database path |
+| `PORT` | `8008` | No | HTTP port |
+| `FRONTEND_DIST` | `../MediGo/dist` | No | Built frontend directory to serve |
+| `SLOW_REQUEST_MS` | `500` | No | Log requests slower than this threshold |
+| `SLOW_QUERY_MS` | `100` | No | Log SQL queries slower than this threshold |
 | `GEMINI_API_KEY` | — | For bill extraction | Google Gemini API key |
 | `GEMINI_MODEL` | `gemini-3.6-flash` | No | Gemini model used for bill extraction |
 
@@ -139,16 +143,24 @@ The port is configured in `src/index.js`.
 | Command | Description |
 | --- | --- |
 | `npm start` | Start the API server |
+| `npm test` | Run Vitest unit/integration tests |
+| `npm run test:watch` | Run Vitest in watch mode |
 | `npm run migrate:inventory` | Migrate legacy purchase data into the inventory/purchase schema |
 | `npm run dedupe:inventory` | Archive or remove older duplicate inventory batches |
 
 `dedupeInventory.js` supports `--dry-run`, `--keep=N`, and `--hard` flags. See the script header for details.
 
-There is currently no automated test suite configured.
-
 ## API reference
 
 Base URL: `http://localhost:8008`
+
+### Health and diagnostics
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Database latency, backup status, pending restore, uptime and memory |
+
+Requests are logged as structured JSON. Slow requests (`SLOW_REQUEST_MS`, default 500 ms) and slow SQL queries (`SLOW_QUERY_MS`, default 100 ms) are logged as warnings.
 
 ### Bill image extraction
 

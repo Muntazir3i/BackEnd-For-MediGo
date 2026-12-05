@@ -6,6 +6,7 @@ import {
   getCreditNotes,
   updateCreditNote
 } from '../controllers/creditNoteController.js';
+import { invalidateCache } from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -40,7 +41,9 @@ router.get('/:id', (req, res) => {
 
 router.post('/', (req, res) => {
   try {
-    res.status(201).json(addCreditNote(req.body));
+    const result = addCreditNote(req.body);
+    invalidateCache('insights');
+    res.status(201).json(result);
   } catch (error) {
     console.error('Error saving credit note:', error);
     sendError(res, error, 'Failed to save credit note');
@@ -49,7 +52,9 @@ router.post('/', (req, res) => {
 
 router.put('/:id', (req, res) => {
   try {
-    res.json(updateCreditNote(req.params.id, req.body));
+    const result = updateCreditNote(req.params.id, req.body);
+    invalidateCache('insights');
+    res.json(result);
   } catch (error) {
     console.error('Error updating credit note:', error);
     sendError(res, error, 'Failed to update credit note');
@@ -58,7 +63,9 @@ router.put('/:id', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   try {
-    res.json(deleteCreditNote(req.params.id));
+    const result = deleteCreditNote(req.params.id);
+    invalidateCache('insights');
+    res.json(result);
   } catch (error) {
     console.error('Error deleting credit note:', error);
     sendError(res, error, 'Failed to delete credit note');

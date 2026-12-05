@@ -6,6 +6,7 @@ import {
   fetchSupplierSummaries,
   updateBill
 } from '../controllers/billControllerSql.js';
+import { invalidateCache } from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -18,6 +19,7 @@ function sendError(res, error, fallback) {
 router.post('/bills', (req, res) => {
   try {
     const result = addBill(req.body);
+    invalidateCache('insights');
     res.status(201).json(result);
   } catch (error) {
     console.error('Error saving bill:', error);
@@ -33,6 +35,8 @@ router.put('/bills/:id', (req, res) => {
     if (!result.updated) {
       return res.status(404).json({ error: 'Bill not found' });
     }
+
+    invalidateCache('insights');
 
     res.json({
       message: 'Bill updated successfully',
@@ -55,6 +59,8 @@ router.delete('/bills/:id', (req, res) => {
       }
       return res.status(404).json({ error: 'Bill not found' });
     }
+
+    invalidateCache('insights');
 
     res.json({
       message: 'Bill voided successfully',

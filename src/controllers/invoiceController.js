@@ -9,7 +9,7 @@ import {
   createSaleInvoice,
   deleteSaleInvoice,
   getSaleInvoice,
-  listInvoices,
+  searchInvoicePage,
   updateSaleInvoice,
   voidSaleInvoice
 } from '../services/salesInvoiceService.js';
@@ -39,8 +39,13 @@ export const saveInvoice = (req, res) => {
 
 export const getInvoicesByDateAndCustomer = (req, res) => {
   try {
-    const { date = '', customer = '', invoice = '', q = '', medicine = '', from = '', to = '', limit = 500 } = req.query;
-    res.json(listInvoices({ date, customer, invoice, q, medicine, from, to, limit }));
+    const {
+      date = '', customer = '', invoice = '', q = '', medicine = '',
+      from = '', to = '', status = '', limit = 50, offset = 0
+    } = req.query;
+    res.json(searchInvoicePage({
+      date, customer, invoice, q, medicine, from, to, status, limit, offset
+    }));
   } catch (error) {
     console.error('Error fetching invoices:', error);
     sendError(res, error, 'Error fetching invoices');

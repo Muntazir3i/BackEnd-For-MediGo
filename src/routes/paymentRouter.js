@@ -8,6 +8,7 @@ import {
   findPaymentByInvoice,
   loadMorePayments
 } from '../controllers/paymentControllerSql.js';
+import { invalidateCache } from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -15,6 +16,7 @@ const router = express.Router();
 router.post('/payments', (req, res) => {
   try {
     const result = addPayment(req.body);
+    invalidateCache('insights');
     res.status(201).json(result);
   } catch (error) {
     console.error('Error saving payment:', error);
@@ -73,6 +75,7 @@ router.delete('/payments/:id', (req, res) => {
     if (!result.deleted) {
       return res.status(404).json({ error: 'Payment not found' });
     }
+    invalidateCache('insights');
     res.json(result);
   } catch (error) {
     console.error('Error deleting payment:', error);
@@ -92,6 +95,7 @@ router.put('/payments/:id', (req, res) => {
     if (!result.updated) {
       return res.status(404).json({ error: 'Payment not found' });
     }
+    invalidateCache('insights');
     res.json(result);
   } catch (error) {
     console.error('Error updating payment:', error);

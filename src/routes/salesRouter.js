@@ -7,6 +7,7 @@ import {
   updateInvoice,
   voidInvoice
 } from '../controllers/invoiceController.js';
+import { cacheJson } from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -14,7 +15,7 @@ const router = express.Router();
 router.post('/invoices', saveInvoice);
 
 // Search/list sale invoices
-router.get('/invoices', getInvoicesByDateAndCustomer);
+router.get('/invoices', cacheJson('invoices', 30_000), getInvoicesByDateAndCustomer);
 
 // Fetch one invoice with its full snapshot
 router.get('/invoices/:id', getInvoice);

@@ -6,6 +6,7 @@
  * the same last unit and stock can never go negative.
  */
 import db from '../db/billPayment.js';
+import { invalidateCache } from '../utils/responseCache.js';
 import { conflictError, notFoundError, validationError } from '../utils/httpError.js';
 import {
   applyStockMovement,
@@ -405,6 +406,11 @@ function insertInvoiceLines({
   }
 }
 
+function invalidateInvoiceViews() {
+  invalidateCache('invoices');
+  invalidateCache('insights');
+}
+
 export function createSaleInvoice(payload = {}) {
   const customer = payload.customer ?? {};
   const customerName = cleanDisplay(customer.name ?? payload.customerName);
@@ -486,7 +492,66 @@ export function createSaleInvoice(payload = {}) {
     return { invoice: loadInvoiceById(invoiceId), duplicate: false };
   });
 
-  return transaction.immediate();
+  const result = transaction.immediate();
+  invalidateInvoiceViews();
+  return result;
+}
+
+const INVOICE_FILTER_SQL = `
+  (@date IS NULL OR (createdAt >= @date AND createdAt < date(@date, '+1 day')))
+    AND (@from IS NULL OR createdAt >= @from)
+    AND (@to IS NULL OR createdAt < date(@to, '+1 day'))
+    AND (@customer IS NULL OR customerName LIKE @customer)
+    AND (@invoice IS NULL OR invoiceNumber LIKE @invoice)
+    AND (@status IS NULL OR status = @status)
+    AND (
+      @q IS NULL
+      OR invoiceNumber LIKE @q
+      OR customerName LIKE @q
+      OR customerPhone LIKE @q
+      OR EXISTS (
+        SELECT 1 FROM invoice_items ii
+        WHERE ii.invoiceId = invoices.id
+          AND (ii.nameSnapshot LIKE @q OR ii.batchNumberSnapshot LIKE @q)
+      )
+    )
+    AND (
+      @medicine IS NULL
+      OR EXISTS (
+        SELECT 1 FROM invoice_items ii
+        WHERE ii.invoiceId = invoices.id
+          AND (ii.nameSnapshot LIKE @medicine OR ii.batchNumberSnapshot LIKE @medicine)
+      )
+    )
+    AND (@includeVoided = 1 OR status <> 'voided')
+`;
+
+function buildInvoiceFilterParams({
+  date = '',
+  customer = '',
+  invoice = '',
+  q = '',
+  medicine = '',
+  from = '',
+  to = '',
+  status = '',
+  includeVoided = false,
+} = {}) {
+  const like = (value) => (value && String(value).trim() !== ''
+    ? `%${String(value).trim()}%`
+    : null);
+
+  return {
+    date: date && String(date).trim() !== '' ? String(date).trim() : null,
+    from: from && String(from).trim() !== '' ? String(from).trim() : null,
+    to: to && String(to).trim() !== '' ? String(to).trim() : null,
+    customer: like(customer),
+    invoice: like(invoice),
+    q: like(q),
+    medicine: like(medicine),
+    status: status && String(status).trim() !== '' ? String(status).trim() : null,
+    includeVoided: includeVoided ? 1 : 0,
+  };
 }
 
 export function listInvoices({
@@ -497,66 +562,22 @@ export function listInvoices({
   medicine = '',
   from = '',
   to = '',
+  status = '',
   limit = 500,
   includeVoided = false
 } = {}) {
   const safeLimit = Math.min(Math.max(Number(limit) || 500, 1), 1000);
-  const dateFilter = date && String(date).trim() !== '' ? String(date).trim() : null;
-  const customerFilter = customer && String(customer).trim() !== ''
-    ? `%${String(customer).trim()}%`
-    : null;
-  const invoiceFilter = invoice && String(invoice).trim() !== ''
-    ? `%${String(invoice).trim()}%`
-    : null;
-  const queryFilter = q && String(q).trim() !== ''
-    ? `%${String(q).trim()}%`
-    : null;
-  const medicineFilter = medicine && String(medicine).trim() !== ''
-    ? `%${String(medicine).trim()}%`
-    : null;
-  const fromFilter = from && String(from).trim() !== '' ? String(from).trim() : null;
-  const toFilter = to && String(to).trim() !== '' ? String(to).trim() : null;
+  const params = buildInvoiceFilterParams({
+    date, customer, invoice, q, medicine, from, to, status, includeVoided
+  });
 
   const headers = db.prepare(`
     SELECT *
     FROM invoices
-    WHERE (@date IS NULL OR (createdAt >= @date AND createdAt < date(@date, '+1 day')))
-      AND (@from IS NULL OR createdAt >= @from)
-      AND (@to IS NULL OR createdAt < date(@to, '+1 day'))
-      AND (@customer IS NULL OR customerName LIKE @customer)
-      AND (@invoice IS NULL OR invoiceNumber LIKE @invoice)
-      AND (
-        @q IS NULL
-        OR invoiceNumber LIKE @q
-        OR customerName LIKE @q
-        OR customerPhone LIKE @q
-        OR EXISTS (
-          SELECT 1 FROM invoice_items ii
-          WHERE ii.invoiceId = invoices.id
-            AND (ii.nameSnapshot LIKE @q OR ii.batchNumberSnapshot LIKE @q)
-        )
-      )
-      AND (
-        @medicine IS NULL
-        OR EXISTS (
-          SELECT 1 FROM invoice_items ii
-          WHERE ii.invoiceId = invoices.id
-            AND (ii.nameSnapshot LIKE @medicine OR ii.batchNumberSnapshot LIKE @medicine)
-        )
-      )
-      AND (@includeVoided = 1 OR status <> 'voided')
+    WHERE ${INVOICE_FILTER_SQL}
     ORDER BY createdAt DESC, id DESC
     LIMIT ${safeLimit}
-  `).all({
-    date: dateFilter,
-    from: fromFilter,
-    to: toFilter,
-    customer: customerFilter,
-    invoice: invoiceFilter,
-    q: queryFilter,
-    medicine: medicineFilter,
-    includeVoided: includeVoided ? 1 : 0
-  });
+  `).all(params);
 
   if (headers.length === 0) return [];
 
@@ -595,6 +616,82 @@ export function listInvoices({
   }
 
   return headers.map((header) => mapInvoice(header, byInvoice.get(header.id) ?? []));
+}
+
+/**
+ * Paginated invoice list for the sales dashboard.
+ *
+ * Only headers are returned; line items are loaded when the cashier opens a
+ * specific invoice. The summary is calculated over the whole filtered set, so
+ * the dashboard totals stay correct even when only one page is visible.
+ */
+export function searchInvoicePage({
+  date = '',
+  customer = '',
+  invoice = '',
+  q = '',
+  medicine = '',
+  from = '',
+  to = '',
+  status = '',
+  limit = 50,
+  offset = 0,
+  includeVoided = false
+} = {}) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+  const safeOffset = Math.max(Number(offset) || 0, 0);
+  const params = buildInvoiceFilterParams({
+    date, customer, invoice, q, medicine, from, to, status, includeVoided
+  });
+
+  const { total } = db.prepare(`
+    SELECT COUNT(*) AS total
+    FROM invoices
+    WHERE ${INVOICE_FILTER_SQL}
+  `).get(params);
+
+  const summaryRow = db.prepare(`
+    SELECT
+      COUNT(*) AS count,
+      COALESCE(SUM(total), 0) AS total,
+      COALESCE(SUM(CASE WHEN status = 'pending' THEN total ELSE 0 END), 0) AS pending,
+      COALESCE(SUM(CASE WHEN status <> 'pending' THEN total ELSE 0 END), 0) AS completed
+    FROM invoices
+    WHERE ${INVOICE_FILTER_SQL}
+  `).get(params);
+
+  const rows = db.prepare(`
+    SELECT
+      invoices.*,
+      (
+        SELECT COUNT(*) FROM invoice_items ii
+        WHERE ii.invoiceId = invoices.id
+      ) AS itemCount
+    FROM invoices
+    WHERE ${INVOICE_FILTER_SQL}
+    ORDER BY createdAt DESC, id DESC
+    LIMIT @limit OFFSET @offset
+  `).all({ ...params, limit: safeLimit, offset: safeOffset });
+
+  const count = Number(summaryRow.count) || 0;
+
+  return {
+    invoices: rows.map((row) => ({
+      ...mapInvoice(row, []),
+      itemCount: Number(row.itemCount) || 0,
+    })),
+    total: Number(total) || 0,
+    summary: {
+      count,
+      total: round2(summaryRow.total),
+      completed: round2(summaryRow.completed),
+      pending: round2(summaryRow.pending),
+      average: count ? round2(Number(summaryRow.total) / count) : 0,
+    },
+    limit: safeLimit,
+    offset: safeOffset,
+    hasMore: safeOffset + rows.length < (Number(total) || 0),
+  };
 }
 
 export function getSaleInvoice(id) {
@@ -753,7 +850,9 @@ export function updateSaleInvoice(id, payload = {}) {
     return loadInvoiceById(invoiceId);
   });
 
-  return transaction.immediate();
+  const result = transaction.immediate();
+  invalidateInvoiceViews();
+  return result;
 }
 
 export function voidSaleInvoice(id) {
@@ -793,7 +892,9 @@ export function voidSaleInvoice(id) {
     return { voided: true, invoice: loadInvoiceById(invoiceId) };
   });
 
-  return transaction.immediate();
+  const result = transaction.immediate();
+  invalidateInvoiceViews();
+  return result;
 }
 
 /**
@@ -840,5 +941,7 @@ export function deleteSaleInvoice(id) {
     return { deleted: true, invoice: loadInvoiceById(invoiceId) };
   });
 
-  return transaction.immediate();
+  const result = transaction.immediate();
+  invalidateInvoiceViews();
+  return result;
 }
