@@ -38,6 +38,7 @@ const statements = {
         totalGst = @totalGst,
         total = @total,
         status = @status,
+        createdAt = @createdAt,
         prescriptionJson = @prescriptionJson,
         prescriberName = @prescriberName,
         prescriptionReference = @prescriptionReference,
@@ -674,6 +675,12 @@ export function updateSaleInvoice(id, payload = {}) {
           ? 'completed'
           : invoice.status;
 
+    const hasInvoiceDate =
+      payload.createdAt !== undefined || payload.date !== undefined;
+    const createdAt = hasInvoiceDate
+      ? normalizeDate(payload.createdAt ?? payload.date)
+      : invoice.createdAt;
+
     const prescriptionJson = Object.prototype.hasOwnProperty.call(payload, 'prescription')
       ? serializePrescription(payload.prescription)
       : invoice.prescriptionJson;
@@ -725,6 +732,7 @@ export function updateSaleInvoice(id, payload = {}) {
       totalGst,
       total,
       status,
+      createdAt,
       prescriptionJson,
       prescriberName: prescriberName || null,
       prescriptionReference: prescriptionReference || null,
